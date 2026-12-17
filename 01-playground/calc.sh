@@ -33,7 +33,7 @@ EOF
 #整数校验
 is_integer() {
     local var="$1"
-    [[ "$var" =~ ^-?([1-9][0-9]*|0)$  ]]
+    [[ "$var" =~ ^(-?[1-9][0-9]*|0)$  ]]
 }
 
 
@@ -44,21 +44,18 @@ calc() {
     local num2="$3"
 
     #除零检查
-    if [[ "$2" == "/" && "$3" == "0" ]]; then
+    if [[ "$op" == "/" && "$num2" == "0" ]]; then
         echo "错误！除数不能为0" >&2
         return 1
     fi
     
     local result
     case "$op" in
-        "+") result=$(( $num1 + $num2 )) ;;
-        "-") result=$(( $num1 - $num2 )) ;;
-        "*") result=$(( $num1 * $num2 )) ;;
-        "/") result=$(( $num1 / $num2 )) ;;
-        *) result=$(( $num1 + $num2 )) 
-            echo "错误！不支持的运算符'$op'" >&2
-            return 1
-            ;;
+        "+") result=$(( num1 + num2 )) ;;
+        "-") result=$(( num1 - num2 )) ;;
+        "*") result=$(( num1 * num2 )) ;;
+        "/") result=$(( num1 / num2 )) ;;
+        *)  echo "错误！不支持的运算符'$op'" >&2; return 1 ;;
     esac
 
     echo "$result"
@@ -105,13 +102,10 @@ case "$op" in
         ;;
 esac
 
-# 调用 calc 函数，用 $? 接状态
-result=$(calc "$num1" "$op" "$num2")
-status=$?
-
-if [[ "$status" -ne "0" ]]; then
+if ! result=$(calc "$num1" "$op" "$num2"); then
     exit 2
 fi
+
 
 echo "$result"
 
