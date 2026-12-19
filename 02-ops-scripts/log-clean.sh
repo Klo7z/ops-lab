@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # action 第 3 步接入删除后移除
 set -euo pipefail
 # 用途：清理目录里直属这一层、修改时间超过 N 天的 *.log 之类文件；默认只预览不删除
 # 依赖：find、stat（GNU coreutils）
@@ -136,8 +137,23 @@ if [[ ! -d "$dir" ]]; then
     echo "错误：'$dir' 不存在或不是目录" >&2
     exit 2
 fi
-# 校验全过，输出固定 4 行
-echo "目录:$dir"
-echo "保留天数:$days"
-echo "文件模式:$pattern"
-echo "动作:$action"
+#找到文件并输出预览（只读）
+count=0
+total=0
+# 先验证 find 能不能正常跑
+if ! find "$dir" -maxdepth 1 -type f -name "$pattern" -mtime +"$days" -print0 >/dev/null 2>&1; then
+    echo "错误：find 执行失败" >&2
+    exit 2
+fi
+# 用进程替换避免子 shell 问题，find 结果逐行读入 while  #IFS=：禁止首尾空白被吞
+while IFS= read -r file; do
+    if ! size=$(stat -c %s "$file" 2>/dev/null); then
+        echo "错误：stat 失败：$file" >&2
+        exit 2
+    fi
+    
+    echo "[将删除] $file"
+    count=$((count + 1))
+    total=$((total + size))
+done < <(find "$dir" -maxdepth 1 -type f -name "$pattern" -mtime +"$days" 2>/dev/null)
+echo "共 $count 个文件，预计释放 $total 字节"
