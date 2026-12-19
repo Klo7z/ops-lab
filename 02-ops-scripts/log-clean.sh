@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034  # action 第 3 步接入删除后移除
 set -euo pipefail
 # 用途：清理目录里直属这一层、修改时间超过 N 天的 *.log 之类文件；默认只预览不删除
 # 依赖：find、stat（GNU coreutils）
@@ -151,9 +150,25 @@ while IFS= read -r file; do
         echo "错误：stat 失败：$file" >&2
         exit 2
     fi
-    
-    echo "[将删除] $file"
+    if [[ "$action" == "apply" ]]; then
+        # apply 模式：先删，删成功才打印和累加
+        if ! rm -f -- "$file"; then
+            echo "错误：删除失败：$file" >&2
+            exit 2
+        fi
+        echo "[已删除] $file"
+    else
+        # dry-run 模式：只打印，不删
+        echo "[将删除] $file"
+    fi
+     # 两种模式都累加（dry-run 是"预计"，apply 是"已删"）
     count=$((count + 1))
     total=$((total + size))
-done < <(find "$dir" -maxdepth 1 -type f -name "$pattern" -mtime +"$days" 2>/dev/null)
-echo "共 $count 个文件，预计释放 $total 字节"
+done < <(find "$dir" -maxdepth 1 -type f -name "$pattern" -mtime +"$days")
+# 汇总行：按 action 选词
+if [[ "$action" == "apply" ]]; then
+    echo "共 $count 个文件，已释放 $total 字节"
+else
+    echo "共 $count 个文件，预计释放 $total 字节"
+fi
+exit 0 
