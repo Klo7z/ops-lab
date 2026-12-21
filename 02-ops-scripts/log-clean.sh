@@ -136,16 +136,25 @@ if [[ ! -d "$dir" ]]; then
     echo "错误：'$dir' 不存在或不是目录" >&2
     exit 2
 fi
+#添加护栏：拒绝根目录
+real_dir=$(realpath -e -- "$dir" 2>/dev/null) || {
+    echo "错误：无法解析目录 '$dir' 的真实路径" >&2
+    exit 2
+}
+if [[ "$real_dir" == "/" ]]; then
+    echo "错误：拒绝在根目录 / 上执行" >&2
+    exit 2
+fi
 #找到文件并输出预览（只读）
 count=0
 total=0
 # 先验证 find 能不能正常跑
-if ! find "$dir" -maxdepth 1 -type f -name "$pattern" -mtime +"$days" -print0 >/dev/null 2>&1; then
+if ! find "$real_dir" -maxdepth 1 -type f -name "$pattern" -mtime +"$days" -print0 >/dev/null 2>&1; then
     echo "错误：find 执行失败" >&2
     exit 2
 fi
-# 用进程替换避免子 shell 问题，find 结果逐行读入 while  #IFS=：禁止首尾空白被吞
-while IFS= read -r file; do
+# 用进程替换避免子 shell 问题，find 结果逐行读入 while  #IFS=：禁止首尾空白被吞    -d '' 表示用 NUL 作记录分隔符彻底解决空格、反斜杠、换行三类文件名的解析问题
+while IFS= read -r -d '' file; do
     if ! size=$(stat -c %s "$file" 2>/dev/null); then
         echo "错误：stat 失败：$file" >&2
         exit 2
@@ -164,7 +173,7 @@ while IFS= read -r file; do
      # 两种模式都累加（dry-run 是"预计"，apply 是"已删"）
     count=$((count + 1))
     total=$((total + size))
-done < <(find "$dir" -maxdepth 1 -type f -name "$pattern" -mtime +"$days")
+done < <(find "$real_dir" -maxdepth 1 -type f -name "$pattern" -mtime +"$days" -print0)
 # 汇总行：按 action 选词
 if [[ "$action" == "apply" ]]; then
     echo "共 $count 个文件，已释放 $total 字节"
