@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # 用途：清理目录里直属这一层、修改时间超过 N 天的 *.log 之类文件；默认只预览不删除
-# 依赖：find、stat（GNU coreutils）
+# 依赖：find、realpath、stat、rm（GNU coreutils）
 # 用法：./log-clean.sh [选项] <目录>
 # 示例：./log-clean.sh /var/log
 #       ./log-clean.sh -d 30 -p '*.log' /var/log
@@ -18,11 +18,15 @@ usage() {
   -h, --help     显示此帮助信息
 退出码:
   0  成功
-  2  参数错误、目录不存在、校验失败
+  2  参数错误、目录不存在、校验失败、拒绝在根目录执行
 示例:
   ./log-clean.sh /var/log
   ./log-clean.sh -d 30 /var/log
   ./log-clean.sh -p '*.txt' -d 3 --apply /tmp/logs
+输出模板：
+  dry-run 打印 [将删除] <路径>，并输出 共 N 个文件，预计释放 B 字节；--apply 打印 [已删除] <路径>，并输出 共 N 个文件，已释放 B 字节
+说明：
+  目录会被解析成真实绝对路径
 EOF
 }
 #设定默认值
@@ -54,7 +58,7 @@ while [[ "$#" -gt 0 ]]; do
             fi
             days="$2"
             got_days=true
-            shift 2 
+            shift 2
             ;;
         -p)
             if [[ $# -lt 2 ]]; then
@@ -102,7 +106,7 @@ while [[ "$#" -gt 0 ]]; do
             ;;
     esac
 done
-            
+
 # 校验：--dry-run 与 --apply 互斥
 if [[ "$got_dry_run" == true && "$got_apply" == true ]]; then
     echo "错误：--dry-run 与 --apply 不能同时使用" >&2
@@ -145,7 +149,7 @@ if [[ "$real_dir" == "/" ]]; then
     echo "错误：拒绝在根目录 / 上执行" >&2
     exit 2
 fi
-#找到文件并输出预览（只读）
+#定位文件并逐条处理（dry-run/apply）
 count=0
 total=0
 # 先验证 find 能不能正常跑
@@ -153,7 +157,7 @@ if ! find "$real_dir" -maxdepth 1 -type f -name "$pattern" -mtime +"$days" -prin
     echo "错误：find 执行失败" >&2
     exit 2
 fi
-# 用进程替换避免子 shell 问题，find 结果逐行读入 while  #IFS=：禁止首尾空白被吞    -d '' 表示用 NUL 作记录分隔符彻底解决空格、反斜杠、换行三类文件名的解析问题
+#用 find -print0 + read -r -d '' 按 NUL 读取（文件名带空格或换行都安全）＋进程替换是为了不让 count、total 丢在子 shell 里
 while IFS= read -r -d '' file; do
     if ! size=$(stat -c %s "$file" 2>/dev/null); then
         echo "错误：stat 失败：$file" >&2
@@ -180,4 +184,4 @@ if [[ "$action" == "apply" ]]; then
 else
     echo "共 $count 个文件，预计释放 $total 字节"
 fi
-exit 0 
+exit 0
