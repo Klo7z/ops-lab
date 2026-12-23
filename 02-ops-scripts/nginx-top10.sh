@@ -3,7 +3,7 @@ set -euo pipefail
 # 用途：统计 nginx 访问日志里出现次数最多的 TOP N（维度：客户端 IP 或请求路径）
 # 依赖：awk, sort, head
 # 用法：./nginx-top10.sh [选项] <访问日志文件>
-# 示例：./nginx-top10.sh -n 5 -k url /var/log/nginx/access.log
+# 示例：./nginx-top10.sh -n 5 -k ip /var/log/nginx/access.log
 TOP_N=10
 KIND="ip"
 FILE=""
@@ -16,7 +16,7 @@ usage() {
   -h, --help  显示本帮助
 示例:
   ./nginx-top10.sh /var/log/nginx/access.log
-  ./nginx-top10.sh -n 5 -k url /var/log/nginx/access.log
+  ./nginx-top10.sh -n 5 -k ip /var/log/nginx/access.log
 EOF
 }
 die() {
@@ -94,8 +94,38 @@ fi
 if [[ ! -r "$FILE" ]]; then
     die "文件不可读: $FILE"
 fi
-# 临时占位输出，第 2 步换成真统计
-echo "日志:$FILE"
-echo "维度:$KIND"
-echo "条数:$TOP_N"
+# 第 2 步：只实现 ip 维度，url 维度暂退 2
+if [[ "$KIND" == "url" ]]; then
+    die "url 维度第 3 步才实现"
+fi
+# 统计 IP 出现次数并输出 TOP N
+# 1. awk 提取第 1 列（IP）并用关联数组计数
+# 2. sort 按次数降序（-k2,2nr），次数相同按 IP 升序（-k1,1）
+# 3. head 截取前 N 名
+# 4. awk 补上名次列
+set +e
+awk '
+    NF == 0 { next }  # 跳过空行
+    {
+        # 取第 1 个空白分隔字段作为 IP，用关联数组计数
+        ip_count[$1]++
+    }
+    END {
+        # 遍历关联数组，输出 "IP 次数"
+        for (ip in ip_count) {
+            print ip, ip_count[ip]
+        }
+    }
+' "$FILE" | sort -k2,2nr -k1,1 | head -n "$TOP_N" | awk '{ print NR, $0 }'
+# 立刻捕获管道中各个命令的真实退出码
+pipe_statuses=("${PIPESTATUS[@]}")
+set -e
+# 精确处理退出码：
+# 如果 head 因为 SIGPIPE 退出（141），这是预期行为，放行
+# 如果其他环节出现非 0 且非 141 的错误，原样退出
+for status in "${pipe_statuses[@]}"; do
+    if [ "$status" -ne 0 ] && [ "$status" -ne 141 ]; then
+        exit "$status"
+    fi
+done
 exit 0
