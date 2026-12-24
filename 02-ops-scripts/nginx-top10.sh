@@ -94,26 +94,31 @@ fi
 if [[ ! -r "$FILE" ]]; then
     die "文件不可读: $FILE"
 fi
-# 第 2 步：只实现 ip 维度，url 维度暂退 2
-if [[ "$KIND" == "url" ]]; then
-    die "url 维度第 3 步才实现"
-fi
-# 统计 IP 出现次数并输出 TOP N
-# 1. awk 提取第 1 列（IP）并用关联数组计数
-# 2. sort 按次数降序（-k2,2nr），次数相同按 IP 升序（-k1,1）
+# 统计 IP 或 URL 出现次数并输出 TOP N
+# 1. awk 提取第 1 列（IP）或第 7 列（URL）并用关联数组计数
+# 2. sort 按次数降序（-k2,2nr），次数相同按 IP/URL 升序（-k1,1）
 # 3. head 截取前 N 名
 # 4. awk 补上名次列
 set +e
-awk '
+awk -v kind="$KIND" '
     NF == 0 { next }  # 跳过空行
     {
-        # 取第 1 个空白分隔字段作为 IP，用关联数组计数
-        ip_count[$1]++
+        if (kind == "ip") {
+            # 取第 1 个空白分隔字段作为 IP
+            key = $1
+        } else if (kind == "url") {
+            # 取第 7 列作为 URL，并去掉 ? 及其后的查询串
+            if (NF < 7) next  # 短行跳过
+            key = $7
+            sub(/\?.*/, "", key)  # 去掉查询串
+        }
+        # 用关联数组计数
+        count[key]++
     }
     END {
-        # 遍历关联数组，输出 "IP 次数"
-        for (ip in ip_count) {
-            print ip, ip_count[ip]
+        # 遍历关联数组，输出 "key 次数"
+        for (k in count) {
+            print k, count[k]
         }
     }
 ' "$FILE" | sort -k2,2nr -k1,1 | head -n "$TOP_N" | awk '{ print NR, $0 }'
