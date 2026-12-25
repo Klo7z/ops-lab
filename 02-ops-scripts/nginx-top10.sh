@@ -98,6 +98,7 @@ if [[ ! -r "$FILE" ]]; then
     die "文件不可读: $FILE"
 fi
 # 统计并输出 TOP N
+#临时关 errexit，为了紧接着取 PIPESTATUS
 set +e
 awk -v kind="$KIND" '
     # 纯逻辑判断 IPv4，避免正则兼容性问题
@@ -115,9 +116,9 @@ awk -v kind="$KIND" '
         }
         return 1
     }
-    
+
     NF == 0 { next }  # 静默跳过空行
-    
+
     {
         valid = 0
         if (kind == "ip") {
@@ -132,14 +133,14 @@ awk -v kind="$KIND" '
                 valid = 1
             }
         }
-        
+
         if (valid) {
             count[key]++
         } else {
             skipped++
         }
     }
-    
+
     END {
         if (skipped > 0) {
             printf "警告: 跳过 %d 行无法解析的记录\n", skipped > "/dev/stderr"
