@@ -14,6 +14,9 @@ usage() {
   -n <N>      输出前 N 名，默认 10；只接受 1-100 的正整数
   -k <维度>   统计维度：ip（默认）或 url；只接受小写 ip / url
   -h, --help  显示本帮助
+说明:
+  - 非法行会被自动跳过，并在 stderr 输出警告
+  - 仅支持 IPv4 地址，不支持 IPv6
 示例:
   ./nginx-top10.sh /var/log/nginx/access.log
   ./nginx-top10.sh -n 5 -k ip /var/log/nginx/access.log
@@ -94,40 +97,60 @@ fi
 if [[ ! -r "$FILE" ]]; then
     die "文件不可读: $FILE"
 fi
-# 统计 IP 或 URL 出现次数并输出 TOP N
-# 1. awk 提取第 1 列（IP）或第 7 列（URL）并用关联数组计数
-# 2. sort 按次数降序（-k2,2nr），次数相同按 IP/URL 升序（-k1,1）
-# 3. head 截取前 N 名
-# 4. awk 补上名次列
+# 统计并输出 TOP N
 set +e
 awk -v kind="$KIND" '
-    NF == 0 { next }  # 跳过空行
-    {
-        if (kind == "ip") {
-            # 取第 1 个空白分隔字段作为 IP
-            key = $1
-        } else if (kind == "url") {
-            # 取第 7 列作为 URL，并去掉 ? 及其后的查询串
-            if (NF < 7) next  # 短行跳过
-            key = $7
-            sub(/\?.*/, "", key)  # 去掉查询串
+    # 纯逻辑判断 IPv4，避免正则兼容性问题
+    function is_ip4(s,   a, n, i, octet) {
+        n = split(s, a, ".")
+        if (n != 4) return 0
+        for (i = 1; i <= 4; i++) {
+            octet = a[i]
+            # 必须是纯数字
+            if (octet !~ /^[0-9]+$/) return 0
+            # 不能有前导零（除非是单独的 "0"）
+            if (length(octet) > 1 && substr(octet, 1, 1) == "0") return 0
+            # 数值范围 0-255
+            if (octet + 0 > 255) return 0
         }
-        # 用关联数组计数
-        count[key]++
+        return 1
     }
+    
+    NF == 0 { next }  # 静默跳过空行
+    
+    {
+        valid = 0
+        if (kind == "ip") {
+            if (is_ip4($1)) {
+                key = $1
+                valid = 1
+            }
+        } else if (kind == "url") {
+            if (NF >= 7 && substr($7, 1, 1) == "/") {
+                key = $7
+                sub(/\?.*/, "", key)
+                valid = 1
+            }
+        }
+        
+        if (valid) {
+            count[key]++
+        } else {
+            skipped++
+        }
+    }
+    
     END {
-        # 遍历关联数组，输出 "key 次数"
+        if (skipped > 0) {
+            printf "警告: 跳过 %d 行无法解析的记录\n", skipped > "/dev/stderr"
+        }
         for (k in count) {
             print k, count[k]
         }
     }
 ' "$FILE" | sort -k2,2nr -k1,1 | head -n "$TOP_N" | awk '{ print NR, $0 }'
-# 立刻捕获管道中各个命令的真实退出码
 pipe_statuses=("${PIPESTATUS[@]}")
 set -e
-# 精确处理退出码：
-# 如果 head 因为 SIGPIPE 退出（141），这是预期行为，放行
-# 如果其他环节出现非 0 且非 141 的错误，原样退出
 for status in "${pipe_statuses[@]}"; do
     if [ "$status" -ne 0 ] && [ "$status" -ne 141 ]; then
         exit "$status"
